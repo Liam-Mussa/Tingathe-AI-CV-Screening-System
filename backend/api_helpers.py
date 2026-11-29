@@ -22,6 +22,9 @@ from models import (
 )
 from schemas import (
     ApplicationResponse,
+    ApplicationDocumentResponse,
+    ApplicationReviewResponse,
+    ApplicantEvidenceResponse,
     AuditResponse,
     CriterionResponse,
     CriterionScoreResponse,
@@ -102,6 +105,7 @@ def _criterion_response(criterion) -> CriterionResponse:
         required_value=criterion.required_value,
         weight=float(criterion.weight or 0),
         is_mandatory=criterion.is_mandatory,
+        is_applicable=criterion.is_applicable,
     )
 
 
@@ -153,6 +157,7 @@ def application_response(application: Application) -> ApplicationResponse:
                 matched=item.matched,
                 score=float(item.score or 0),
                 weight=float(item.criterion.weight or 0),
+                is_applicable=item.criterion.is_applicable,
                 explanation=item.explanation or "No explanation recorded.",
                 evidence=item.evidence_item_id and next(
                     (profile_item.source_snippet or profile_item.value
@@ -180,7 +185,9 @@ def application_response(application: Application) -> ApplicationResponse:
         vacancy_title=application.vacancy.title if application.vacancy else None,
         applicant_id=str(application.applicant_id),
         name=application.applicant.full_name,
+        email=application.applicant.email,
         phone=application.applicant.phone,
+        district=application.applicant.profile.district if application.applicant.profile else None,
         note=application.cover_note,
         cover_note=application.cover_note,
         files=names,
@@ -197,6 +204,41 @@ def application_response(application: Application) -> ApplicationResponse:
         scores=score_values,
         criterion_scores=criterion_scores,
         warnings=warnings,
+    )
+
+
+def application_review_response(application: Application) -> ApplicationReviewResponse:
+    documents = sorted(
+        application.documents,
+        key=lambda document: document.uploaded_at or datetime.min,
+    )
+    profile_items = application.profile.items if application.profile else []
+    return ApplicationReviewResponse(
+        **application_response(application).model_dump(),
+        documents=[
+            ApplicationDocumentResponse(
+                id=str(document.id),
+                doc_type=document.doc_type,
+                original_name=document.original_name,
+                mime_type=document.mime_type,
+                size_bytes=document.size_bytes,
+                uploaded_at=document.uploaded_at,
+            )
+            for document in documents
+        ],
+        profile_items=[
+            ApplicantEvidenceResponse(
+                id=str(item.id),
+                item_type=item.item_type,
+                value=item.value,
+                institution=item.institution,
+                start_date=item.start_date,
+                end_date=item.end_date,
+                source_snippet=item.source_snippet,
+                confidence=float(item.confidence) if item.confidence is not None else None,
+            )
+            for item in profile_items
+        ],
     )
 
 

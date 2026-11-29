@@ -1,0 +1,93 @@
+/* ==========================================================================
+   CLINIC WHITE — Theme Pack, design id: clinic-white
+   Government rules: components may only reference var(--tp-*).
+   Re-brand an app by changing --tp-h (0-360) on the [data-theme] element.
+   ========================================================================== */
+
+/* ---------- keyframes ---------- */
+@keyframes tp-pop{0%{transform:scale(.88);opacity:0}62%{transform:scale(1.05)}100%{transform:scale(1);opacity:1}}
+@keyframes tp-up{from{transform:translateY(var(--tp-reveal-dist,16px));opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes tp-down{from{transform:translateY(-16px);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes tp-sheet{from{transform:translateY(102%)}to{transform:translateY(0)}}
+@keyframes tp-fade{from{opacity:0}to{opacity:1}}
+@keyframes tp-wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes tp-curtain{from{clip-path:inset(100% 0 0 0);transform:translateY(var(--tp-reveal-dist,16px))}to{clip-path:inset(0 0 0 0);transform:translateY(0)}}
+@keyframes tp-rise{from{clip-path:inset(0 0 100% 0);transform:translateY(var(--tp-reveal-dist,16px))}to{clip-path:inset(0 0 0 0);transform:translateY(0)}}
+@keyframes tp-blur-in{from{opacity:0;filter:blur(16px);transform:scale(1.05) translateY(var(--tp-reveal-dist,16px))}to{opacity:1;filter:blur(0);transform:scale(1) translateY(0)}}
+@keyframes tp-zoom{from{transform:scale(1.16)}to{transform:scale(1)}}
+@keyframes tp-bar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes tp-shake{10%,90%{transform:translateX(-2px)}30%,70%{transform:translateX(3px)}50%{transform:translateX(-4px)}}
+@keyframes tp-pulse{0%,100%{opacity:1}50%{opacity:.42}}
+@keyframes tp-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+@keyframes tp-shimmer{from{background-position:-160% 0}to{background-position:260% 0}}
+@keyframes tp-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+@keyframes tp-spin{to{transform:rotate(360deg)}}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}
+}
+
+/* ---------- structural scaffolding ---------- */
+.tp-web-stage{position:relative;isolation:isolate;overflow:hidden;animation:var(--tp-3d-web,none);transform-origin:50% 50%}
+.tp-web-stage>.tp-fx{inset:-20%}
+.tp-fx{position:absolute;inset:-40%;z-index:-1;pointer-events:none;background:var(--tp-fx);background-size:var(--tp-fx-size);opacity:var(--tp-fx-op);mix-blend-mode:var(--tp-fx-blend);transform:var(--tp-fx-tf);animation:var(--tp-fx-anim)}
+.tp-screen{position:relative;isolation:isolate;overflow:hidden}
+.tp-stage{transform:var(--tp-3d);animation:var(--tp-3d-anim);transform-style:preserve-3d}
+
+/* ---------- CLINIC WHITE ---------- */
+[data-theme="clinic-white"]{
+  --tp-h:208;
+  --tp-fx:none;--tp-fx-size:auto;--tp-fx-anim:none;--tp-fx-op:0;--tp-fx-blend:normal;--tp-fx-tf:none;
+  --tp-3d:none;--tp-3d-anim:none;--tp-3d-web:none;
+  --tp-dur-slow:480ms;--tp-stagger:55ms;--tp-reveal:tp-up;--tp-reveal-dist:20px;
+  --tp-img-r:10px;--tp-img-frame:none;--tp-img-sh:none;
+  --tp-img-filter:saturate(.95) brightness(1.02);--tp-img-overlay-op:0;--tp-img-blend:normal;--tp-img-tilt:0deg;--tp-img-ar:16 / 10;
+
+  --tp-bg:#f7fafb;--tp-canvas:#f7fafb;--tp-surf:#ffffff;--tp-surf-2:#e9f0f2;
+  --tp-ink:#12262e;--tp-mute:#54707a;
+  --tp-acc:oklch(0.56 0.12 calc(var(--tp-h) + 0));
+  --tp-acc-2:oklch(0.66 0.14 calc(var(--tp-h) + 110));
+  --tp-acc-ink:#ffffff;
+  --tp-line:#d7e2e6;
+  --tp-grad:linear-gradient(135deg, oklch(0.56 0.12 calc(var(--tp-h) + 0)), oklch(0.62 0.11 calc(var(--tp-h) + -30)));
+
+  --tp-r:12px;--tp-r-sm:8px;--tp-r-lg:16px;--tp-r-btn:10px;
+  --tp-sh:0 6px 20px rgba(18,38,46,.08);--tp-sh-sm:0 2px 8px rgba(18,38,46,.06);
+  --tp-bw:1px;
+
+  --tp-font-display:'IBM Plex Sans', system-ui;
+  --tp-font-body:'IBM Plex Sans', system-ui;
+  --tp-font-mono:'IBM Plex Mono', monospace;
+  --tp-w-display:700;--tp-track-display:-0.015em;--tp-case-display:none;--tp-hero:56px;
+
+  --tp-dur:170ms;--tp-ease:cubic-bezier(.3,.8,.2,1);--tp-press:0.985;
+  --tp-tex:none;--tp-blur:none;
+
+  /* Status tokens — proposed extension for clinical status semantics.
+     Everything still resolves through var(--tp-*), so a hue change reskins the app. */
+  --tp-ok:oklch(0.50 0.09 168);
+  --tp-ok-soft:oklch(0.96 0.024 168);
+  --tp-warn:oklch(0.54 0.11 72);
+  --tp-warn-soft:oklch(0.97 0.035 82);
+  --tp-danger:oklch(0.52 0.15 27);
+  --tp-danger-soft:oklch(0.96 0.025 27);
+  --tp-info:oklch(0.50 0.09 calc(var(--tp-h) + 24));
+  --tp-info-soft:oklch(0.96 0.02 calc(var(--tp-h) + 24));
+  --tp-neutral-soft:oklch(0.95 0.006 220);
+}
+
+/* ---------- base ---------- */
+html[data-theme="clinic-white"]{
+  color-scheme:light;
+  background:var(--tp-bg);
+}
+html[data-theme="clinic-white"] body{
+  margin:0;
+  font-family:var(--tp-font-body);
+  font-size:15px;
+  line-height:1.55;
+  color:var(--tp-ink);
+  background:var(--tp-canvas);
+  -webkit-font-smoothing:antialiased;
+}
+html[data-theme="clinic-white"] ::selection{background:var(--tp-surf-2);color:var(--tp-ink)}

@@ -31,7 +31,7 @@ export async function request(path, options = {}) {
   return body
 }
 
-export async function downloadProtected(path, fallbackName = 'download') {
+async function fetchProtected(path, action = 'Download') {
   const headers = new Headers()
   const token = getToken()
   if (token) headers.set('Authorization', `Bearer ${token}`)
@@ -40,12 +40,17 @@ export async function downloadProtected(path, fallbackName = 'download') {
   if (!response.ok) {
     const contentType = response.headers.get('content-type') || ''
     const body = contentType.includes('application/json') ? await response.json() : await response.text()
-    const message = typeof body === 'object' && body?.detail ? body.detail : `Download failed (${response.status})`
+    const message = typeof body === 'object' && body?.detail ? body.detail : `${action} failed (${response.status})`
     const error = new Error(message)
     error.status = response.status
     throw error
   }
 
+  return response
+}
+
+export async function downloadProtected(path, fallbackName = 'download') {
+  const response = await fetchProtected(path)
   const blob = await response.blob()
   const disposition = response.headers.get('content-disposition') || ''
   const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || fallbackName
@@ -56,7 +61,22 @@ export async function downloadProtected(path, fallbackName = 'download') {
   document.body.appendChild(link)
   link.click()
   link.remove()
-  URL.revokeObjectURL(url)
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export async function openProtectedDocument(path) {
+  const tab = window.open('about:blank', '_blank')
+  if (!tab) throw new Error('Allow pop-ups to view applicant documents.')
+  tab.opener = null
+  try {
+    const response = await fetchProtected(path, 'Document request')
+    const url = URL.createObjectURL(await response.blob())
+    tab.location.replace(url)
+    window.setTimeout(() => URL.revokeObjectURL(url), 300000)
+  } catch (error) {
+    tab.close()
+    throw error
+  }
 }
 
 export function apiVacancyToClient(v) {
@@ -84,6 +104,8 @@ export function apiApplicationToClient(a) {
     vacancyId: a.vacancyId || a.vacancy_id,
     name: a.name || 'Applicant',
     files: a.files || [],
+    documents: a.documents || [],
+    profileItems: a.profile_items || [],
     ext: a.ext || a.extraction_status || 'Complete',
     score: a.score == null ? null : Number(a.score),
     status: Number.isInteger(a.status) ? a.status : 0,
