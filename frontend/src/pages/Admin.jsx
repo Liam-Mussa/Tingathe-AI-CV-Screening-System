@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Chip, Field, Select, Person, Stat, Bar, Ring, Table, Head, VCard, LinkBtn, statusKind, Media, Icon } from '../ui.jsx'
+import { Chip, Field, Select, Person, Stat, Bar, Ring, Table, Head, VCard, LinkBtn, statusKind, Media, Icon, vacancyImageSrc } from '../ui.jsx'
 import { APP_STATUS, FIXED_SCORING_CRITERIA } from '../data.js'
 import { useStore } from '../store.js'
 import { apiApplicationToClient, downloadProtected, openProtectedDocument, request } from '../api.js'
+
+const MISSING_TESSERACT_WARNING = 'Tesseract is not installed on the server; document needs manual review'
 
 export const Dashboard = () => {
   const [{ applications, audit, user, vacancies }] = useStore()
@@ -56,7 +58,7 @@ export const Dashboard = () => {
   </section>
   <div className="g2">
     <div className="card dashboard-list-card"><div className="row sp"><h3>Open vacancies</h3><select className="dashboard-filter" aria-label="Filter vacancies by category" value={vacancyCategory} onChange={event => setVacancyCategory(event.target.value)}><option>All categories</option>{vacancyCategories.map(category => <option key={category}>{category}</option>)}</select></div>{filteredOpen.length === 0 ? <p className="mut p0">No open vacancies match this category.</p> : filteredOpen.slice(0, 4).map(v => { const n = applications.filter(a => String(a.vacancyId) === String(v.id)).length
-      return <div className="mini" key={v.id}><Media src={`/images/${v.img}.svg`} /><div style={{ flex: 1, minWidth: 0 }}><b>{v.title}</b><br /><span className="mut">Closes {v.closes}</span></div><Chip k="b">{n} applicants</Chip></div> })}
+      return <div className="mini" key={v.id}><Media src={vacancyImageSrc(v.img)} /><div style={{ flex: 1, minWidth: 0 }}><b>{v.title}</b><br /><span className="mut">Closes {v.closes}</span></div><Chip k="b">{n} applicants</Chip></div> })}
       {filteredOpen.length > 4 && <Link className="dashboard-more" to="/admin/vacancies">Manage all vacancies</Link>}</div>
     <div className="card dashboard-list-card"><div className="row sp"><h3>Recent applications</h3><select className="dashboard-filter" aria-label="Filter applications by vacancy" value={applicationVacancy} onChange={event => setApplicationVacancy(event.target.value)}><option value="all">All vacancies</option>{vacancies.map(v => <option value={v.id} key={v.id}>{v.title}</option>)}</select></div>{recent.length === 0 ? <p className="mut p0">No applications match this filter.</p> :
     <Table head={['Applicant', 'Vacancy', 'Status', '']} rows={recent.map(a => { const v = vacancies.find(x => x.id === a.vacancyId); return [<Person n={a.name} />, v?.title || '—', <Chip k={statusKind(a.ext)}>{a.ext === 'Review' ? 'Needs review' : APP_STATUS[a.status]}</Chip>, <Link to={`/admin/applications/${a.id}`}>Open</Link>] })} />}</div>
@@ -213,6 +215,26 @@ export function VacancyBuilder() {
   ])
   const total = cr.reduce((sum, criterion) => sum + (criterion[2].is_applicable ? criterion[1] : 0), 0)
   const up = key => event => setF({ ...f, [key]: event.target.value })
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const [imageError, setImageError] = useState('')
+  const uploadImage = async event => {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+    setImageError('')
+    setUploadingImage(true)
+    const form = new FormData()
+    form.append('file', file)
+    try {
+      const result = await request('/api/vacancies/images', { method: 'POST', body: form })
+      setF(previous => ({ ...previous, img: result.image_key }))
+    } catch (error) {
+      setImageError(error.message)
+    } finally {
+      setUploadingImage(false)
+      input.value = ''
+    }
+  }
   const minClosingDate = todayDate
   const pv = { ...f, id: 0, status: 'Open', closes: '[closing date]', applicants: 0 }
   const save = async status => {
@@ -250,7 +272,7 @@ export function VacancyBuilder() {
     const payload = { title: f.title, category: f.cat, employment_type: f.type, summary: f.summary, description, image_key: f.img, status, closing_date: f.closing_date || null, criteria: cr.map(c => ({ criterion_type: c[2].criterion_type, label: c[0], required_value: c[2].required_value || c[0], weight: Number(c[1]), is_mandatory: false, is_applicable: c[2].is_applicable })) }
     try { await request(existing ? `/api/vacancies/${existing.id}` : '/api/vacancies', { method: existing ? 'PUT' : 'POST', body: JSON.stringify(payload) }); window.location.href = '/admin/vacancies' } catch (error) { window.alert(error.message) }
   }
-  return <><Head title="Vacancy" sub="Define the role details. Screening weights are fixed across all vacancies."><button className="btn g" onClick={() => save('draft')}>Save draft</button><button className="btn" onClick={() => save('open')}>Publish</button></Head>
+  return <><Head title="Vacancy" sub="Define the role details. Screening weights are fixed across all vacancies."><button className="btn g" disabled={uploadingImage} onClick={() => save('draft')}>Save draft</button><button className="btn" disabled={uploadingImage} onClick={() => save('open')}>Publish</button></Head>
     <div className="g2" style={{ gridTemplateColumns: '1.5fr 1fr' }}><div className="col" style={{ gap: 22 }}>
       <div className="card col"><h3>Details</h3><Field label="Title" id="t" value={f.title} onChange={up('title')} /><div className="g2"><Select label="Category" id="c" options={['Teaching', 'Non-teaching']} value={f.cat} onChange={up('cat')} /><Select label="Employment type" id="e" options={['Full time', 'Part time', 'Contract']} value={f.type} onChange={up('type')} /></div>
         <div className="g2"><Field label="Subject or specialization" id="subject" required={applicability['teaching subject specialization']} value={f.subject} onChange={up('subject')} /><Field label="Location / district" id="location" required value={f.location} onChange={up('location')} /></div>
@@ -258,12 +280,14 @@ export function VacancyBuilder() {
         <Field label="Minimum relevant experience (years)" id="experience" type="number" min="0" max="60" step="0.5" required={applicability['teaching experience']} value={f.experience} onChange={up('experience')} />
         <Field label="Required skills or competencies" id="required-skills" as="textarea" rows="3" required={applicability['teaching methodology and classroom management'] || applicability['additional relevant skills']} value={f.skills} onChange={up('skills')} />
         <Field label="Closing date" id="d" type="date" min={minClosingDate} value={f.closing_date || ''} onChange={up('closing_date')} /><Field label="Short summary (shown on the card)" id="s" as="textarea" rows="3" value={f.summary} onChange={up('summary')} />
-        <fieldset style={{ border: 0, padding: 0, margin: 0 }}><legend className="fld" style={{ marginBottom: 8 }}>Card picture</legend><div className="pick">{['maths', 'science', 'accounts', 'library', 'english'].map(k => <label key={k}><input type="radio" name="img" checked={f.img === k} onChange={() => setF({ ...f, img: k })} aria-label={k} /><Media src={`/images/${k}.svg`} alt={k} /></label>)}</div></fieldset></div>
+        <fieldset className="picture-field"><legend className="fld">Card picture</legend><div className="pick">{['maths', 'science', 'accounts', 'library', 'english'].map(k => <label className={f.img === k ? 'selected' : ''} key={k}><input type="radio" name="img" checked={f.img === k} onChange={() => setF(previous => ({ ...previous, img: k }))} aria-label={k} /><Media src={vacancyImageSrc(k)} alt={k} /><span>{k}</span></label>)}
+          <label className="pick-upload"><span>{uploadingImage ? 'Uploading…' : 'Upload your own image'}</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadImage} disabled={uploadingImage} /></label></div>
+          <p className="hint">Choose a JPEG, PNG, or WebP image up to 5 MB.</p>{imageError && <p role="alert" className="err">{imageError}</p>}</fieldset></div>
       <div className="card"><div className="row sp"><h3>Fixed scoring criteria</h3><Chip>Applicable weight {total}%</Chip></div>
         <p className="mut">Weights stay fixed. Untick criteria that do not apply to this role; remaining scores are normalized to 100%.</p>
-        {cr.map(([label, weight, detail]) => <label className="critrow" key={label}>
-          <span><input type="checkbox" checked={detail.is_applicable} onChange={event => setApplicability(previous => ({ ...previous, [label]: event.target.checked }))} /><span>{label}</span></span><b>{weight}%</b>
-        </label>)}</div></div>
+        <ol className="criterion-list">{cr.map(([label, weight, detail]) => <li key={label}>
+          <label><span><input type="checkbox" checked={detail.is_applicable} onChange={event => setApplicability(previous => ({ ...previous, [label]: event.target.checked }))} />{label}</span><b>{weight}%</b></label>
+        </li>)}</ol></div></div>
       <div className="sticky preview"><p className="mut">Live preview of the public card</p><VCard v={pv} to="/admin/vacancies" /></div></div></>
 }
 
@@ -271,28 +295,28 @@ export const Applications = () => {
   const go = useNavigate(); const [anon, setAnon] = useState(false)
   const [{ applications, vacancies }, { advance }] = useStore()
   const [params, setParams] = useSearchParams()
-  const [selectedVacancyId, setSelectedVacancyId] = useState(params.get('vacancy_id') || '')
+  const [selectedVacancyId, setSelectedVacancyId] = useState(params.get('vacancy_id') || 'all')
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
-  useEffect(() => {
-    if (!selectedVacancyId && applications.length) setSelectedVacancyId(String(applications[0].vacancyId))
-  }, [applications, selectedVacancyId])
+  const allVacanciesSelected = selectedVacancyId === 'all'
   const vacancy = vacancies.find(v => String(v.id) === selectedVacancyId)
   const exportReport = format => vacancy && downloadProtected(`/api/reports/${format}?vacancy_id=${vacancy.id}`, `${format}-report`).catch(error => window.alert(error.message))
   const rows = applications
-    .filter(application => String(application.vacancyId) === selectedVacancyId)
+    .filter(application => allVacanciesSelected || String(application.vacancyId) === selectedVacancyId)
     .filter(application => statusFilter === 'all' || String(application.status) === statusFilter)
     .filter(application => [application.name, application.email, application.phone, application.district].some(value => String(value || '').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())))
-    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
-  const compareUrl = selectedVacancyId ? `/admin/compare?vacancy_id=${encodeURIComponent(selectedVacancyId)}` : '/admin/compare'
-  return <><Head title={vacancy?.title || 'Applications'} sub={`${rows.length} applicants, ranked by match score for this vacancy`}><LinkBtn to={compareUrl} k="o">Compare top 3</LinkBtn><button className="btn o" onClick={() => exportReport('csv')} disabled={!vacancy}>Export CSV</button><button className="btn" onClick={() => exportReport('pdf')} disabled={!vacancy}>PDF report</button></Head>
+    .sort((a, b) => allVacanciesSelected
+      ? String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+      : (b.score ?? -1) - (a.score ?? -1))
+  const compareUrl = `/admin/compare?vacancy_id=${encodeURIComponent(selectedVacancyId)}`
+  return <><Head title={vacancy?.title || 'All applications'} sub={allVacanciesSelected ? `${rows.length} applicants across all vacancies` : `${rows.length} applicants, ranked by match score for this vacancy`}><button className="btn o" disabled={!vacancy} onClick={() => go(compareUrl)}>Compare top 3</button><button className="btn o" onClick={() => exportReport('csv')} disabled={!vacancy}>Export CSV</button><button className="btn" onClick={() => exportReport('pdf')} disabled={!vacancy}>PDF report</button></Head>
     <div className="filter-row">
-      <Field label="Vacancy (one at a time)" id="screening-vacancy" as="select" value={selectedVacancyId} onChange={event => {
+      <Field label="Vacancy" id="screening-vacancy" as="select" value={selectedVacancyId} onChange={event => {
         const value = event.target.value
         setSelectedVacancyId(value)
-        setParams(value ? { vacancy_id: value } : {})
+        setParams(value === 'all' ? {} : { vacancy_id: value })
       }}>
-        {!selectedVacancyId && <option value="">Select a vacancy</option>}
+        <option value="all">All vacancies</option>
         {vacancies.map(item => <option value={item.id} key={item.id}>{item.title}</option>)}
       </Field>
       <Field label="Search applicants" id="screening-search" type="search" placeholder="Name, email, phone or district" value={query} onChange={event => setQuery(event.target.value)} />
@@ -301,9 +325,14 @@ export const Applications = () => {
       </Field>
     </div>
     <div className="card row sp" style={{ flexWrap: 'wrap' }}><div><b>Anonymous review mode</b><br /><span className="mut">Hide names while you review, to reduce unconscious bias.</span></div><input type="checkbox" aria-label="Anonymous review mode" checked={anon} onChange={e => setAnon(e.target.checked)} style={{ width: 22, height: 22 }} /></div>
-    {rows.length ? <div className="card" style={{ padding: 8 }}><Table head={['Rank', 'Applicant', 'Match score', 'Extraction', 'Decision', '']} rows={rows.map((a, i) => [i + 1, <Person n={a.name} hide={anon} />, a.score != null ? <div className="row"><Bar p={a.score} /><b>{a.score}</b></div> : <span className="mut">Not scored</span>, <Chip k={statusKind(a.ext)}>{a.ext === 'Review' ? 'Review extraction' : 'Complete'}</Chip>, <Chip k={a.decision === 'Shortlisted' ? '' : 'n'}>{a.decision}</Chip>, <a href="#" onClick={e => { e.preventDefault(); go('/admin/applications/' + a.id) }}>Review</a>])} /></div>
-      : <div className="card"><p className="mut p0">{selectedVacancyId ? 'No applications match this vacancy and these filters.' : 'Select a vacancy to review its applications.'}</p></div>}
-    <div className="card row sp" style={{ flexWrap: 'wrap' }}><span className="mut">Advance applications for this vacancy that are still in progress</span><button className="btn o sm" disabled={!selectedVacancyId || rows.length === 0} onClick={() => rows.filter(a => a.status < 3).forEach(a => advance(a.id))}>Advance pipeline</button></div>
+    {rows.length ? <div className="card" style={{ padding: 8 }}><Table head={['No.', 'Applicant', ...(allVacanciesSelected ? ['Vacancy'] : []), 'Match score', 'Extraction', 'Decision', '']} rows={rows.map((a, i) => {
+      const row = [i + 1, <Person n={a.name} hide={anon} />]
+      if (allVacanciesSelected) row.push(vacancies.find(item => String(item.id) === String(a.vacancyId))?.title || '—')
+      row.push(a.score != null ? <div className="row"><Bar p={a.score} /><b>{a.score}</b></div> : <span className="mut">Not scored</span>, <Chip k={statusKind(a.ext)}>{a.ext === 'Review' ? 'Review extraction' : 'Complete'}</Chip>, <Chip k={a.decision === 'Shortlisted' ? '' : 'n'}>{a.decision}</Chip>, <a href="#" onClick={e => { e.preventDefault(); go('/admin/applications/' + a.id) }}>Review</a>)
+      return row
+    })} /></div>
+      : <div className="card"><p className="mut p0">No applications match these filters.</p></div>}
+    <div className="card row sp" style={{ flexWrap: 'wrap' }}><span className="mut">{allVacanciesSelected ? 'Select one vacancy to advance its applications.' : 'Advance applications for this vacancy that are still in progress.'}</span><button className="btn o sm" disabled={allVacanciesSelected || rows.length === 0} onClick={() => rows.filter(a => a.status < 3).forEach(a => advance(a.id))}>Advance pipeline</button></div>
     <p className="mut p0">Scores support the Director’s review. Nothing is hired or rejected automatically.</p></>
 }
 
@@ -327,13 +356,36 @@ export function CandidateReview() {
     setA(cached || null)
     setApplicationLoading(true)
     setApplicationError('')
-    request(`/api/applications/${id}/review`).then(apiApplication => {
-      if (active) {
-        const review = apiApplicationToClient(apiApplication)
-        setA(review)
-        setD(review.decision === 'Shortlisted' || review.decision === 'Hold' || review.decision === 'Not shortlisted' ? review.decision : 'Shortlist')
-        setNote('')
-        setSaved(false)
+    setScoreError('')
+    request(`/api/applications/${id}/review`).then(async apiApplication => {
+      if (!active) return
+      let review = apiApplication
+      const current = apiApplicationToClient(review)
+      setA(current)
+      setD(current.decision === 'Shortlisted' || current.decision === 'Hold' || current.decision === 'Not shortlisted' ? current.decision : 'Shortlist')
+      setNote('')
+      setSaved(false)
+
+      if (apiApplication.warnings?.includes(MISSING_TESSERACT_WARNING)) {
+        try {
+          const health = await request('/api/health')
+          if (active && health.settings?.ocr) {
+            setScoring(true)
+            try {
+              review = await request(`/api/applications/${id}/rescore`, { method: 'POST' })
+              if (active) {
+                setA(apiApplicationToClient(review))
+                await loadApplications()
+              }
+            } catch (error) {
+              if (active) setScoreError(`The old OCR result could not be refreshed automatically. ${error.message}`)
+            } finally {
+              if (active) setScoring(false)
+            }
+          }
+        } catch (error) {
+          if (active) setScoreError(`Could not check whether OCR is available. ${error.message}`)
+        }
       }
     }).catch(error => {
       if (active) setApplicationError(error.message)
@@ -341,7 +393,7 @@ export function CandidateReview() {
       if (active) setApplicationLoading(false)
     })
     return () => { active = false }
-  }, [id])
+  }, [id, loadApplications])
 
   if (applicationLoading && !a) return <><Head title="Loading application review" sub="Retrieving submitted evidence and documents" />
     <div className="card"><p className="mut p0">Loading application review…</p></div></>
@@ -380,7 +432,7 @@ export function CandidateReview() {
     }
   }
   const runScoringAgain = async () => {
-    if (!window.confirm('Run screening again using the saved applicant profile and current vacancy criteria?')) return
+    if (!window.confirm('Re-read the uploaded documents using the available extraction tools, then run screening again against this vacancy?')) return
     setScoring(true)
     setScoreError('')
     try {
@@ -393,7 +445,7 @@ export function CandidateReview() {
       setScoring(false)
     }
   }
-  return <><Head title={a.name} sub={`${v?.title || 'Vacancy'} · Rank ${rank} of ${vacancyApplications.length}`}><button className="btn o" type="button" onClick={runScoringAgain} disabled={scoring}>{scoring ? 'Scoring…' : 'Reset & score again'}</button><LinkBtn to={`/admin/applications?vacancy_id=${encodeURIComponent(a.vacancyId)}`} k="o">Back to ranking</LinkBtn></Head>
+  return <><Head title={a.name} sub={`${v?.title || 'Vacancy'} · Rank ${rank} of ${vacancyApplications.length}`}><button className="btn o" type="button" onClick={runScoringAgain} disabled={scoring}>{scoring ? 'Reprocessing…' : 'Reprocess documents & score'}</button><LinkBtn to={`/admin/applications?vacancy_id=${encodeURIComponent(a.vacancyId)}`} k="o">Back to ranking</LinkBtn></Head>
     {applicationError && <p role="alert" className="card err">{applicationError}</p>}
     {scoreError && <p role="alert" className="card err">{scoreError}</p>}
     {documentError && <p role="alert" className="card err">{documentError}</p>}

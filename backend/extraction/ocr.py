@@ -1,19 +1,36 @@
-"""OCR for scanned or photographed documents.
-
-Tesseract is an optional dependency: it must be installed on the host machine
-and is not available in every environment. Every function here degrades to a
-`failed` outcome with an explanation instead of raising, so a missing Tesseract
-never takes the API down — the document is simply flagged for manual review.
-"""
+"""OCR for scanned or photographed documents."""
+import os
 import shutil
 from pathlib import Path
 
 from .documents import ExtractionOutcome
 
 
-def _tesseract_available() -> bool:
-    """True when the `tesseract` binary can be found on PATH."""
-    return shutil.which("tesseract") is not None
+def _tesseract_executable() -> str | None:
+    """Find Tesseract on PATH, via configuration, or in its Windows install folder."""
+    configured = os.getenv("TESSERACT_CMD")
+    if configured:
+        configured_path = Path(os.path.expandvars(configured)).expanduser()
+        if configured_path.is_file():
+            return str(configured_path)
+        return shutil.which(configured)
+
+    executable = shutil.which("tesseract")
+    if executable:
+        return executable
+
+    if os.name == "nt":
+        install_roots = {
+            os.getenv("ProgramFiles"),
+            os.getenv("ProgramFiles(x86)"),
+            r"C:\Program Files",
+            r"C:\Program Files (x86)",
+        }
+        for root in install_roots - {None}:
+            candidate = Path(root) / "Tesseract-OCR" / "tesseract.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return None
 
 
 def _ocr_image(image) -> ExtractionOutcome:
@@ -24,18 +41,41 @@ def _ocr_image(image) -> ExtractionOutcome:
     except Exception as exc:  # pragma: no cover - depends on the host machine
         return ExtractionOutcome("ocr", "failed", warnings=[f"OCR libraries unavailable: {exc}"])
 
-    if not _tesseract_available():
+    executable = _tesseract_executable()
+    if not executable:
         return ExtractionOutcome(
             "ocr", "failed",
             warnings=["Tesseract is not installed on the server; document needs manual review"],
         )
 
     try:
+        pytesseract.pytesseract.tesseract_cmd = executable
         data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT)
     except Exception as exc:
         return ExtractionOutcome("ocr", "failed", warnings=[f"OCR failed: {exc}"])
 
-    words = [w for w, conf in zip(data.get("text", []), data.get("conf", [])) if str(w).strip()]
+    raw_words = data.get("text", [])
+    line_ids = [
+        data.get("block_num", []),
+        data.get("par_num", []),
+        data.get("line_num", []),
+    ]
+    lines: list[list[str]] = []
+    previous_line = None
+    for index, word in enumerate(raw_words):
+        if not str(word).strip():
+            continue
+        line_id = tuple(
+            values[index] if index < len(values) else None
+            for values in line_ids
+        )
+        if lines and line_id != previous_line:
+            lines.append([])
+        if not lines:
+            lines.append([])
+        lines[-1].append(str(word).strip())
+        previous_line = line_id
+
     confidences = []
     for raw in data.get("conf", []):
         try:
@@ -45,7 +85,7 @@ def _ocr_image(image) -> ExtractionOutcome:
         if value >= 0:
             confidences.append(value)
     confidence = (sum(confidences) / len(confidences) / 100.0) if confidences else 0.0
-    text = " ".join(words)
+    text = "\n".join(" ".join(line) for line in lines)
 
     if not text.strip():
         return ExtractionOutcome(

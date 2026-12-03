@@ -65,6 +65,13 @@ export function Ring({ v, size = 96, label }) {
   </div>
 }
 
+export const vacancyImageSrc = imageKey => {
+  const key = imageKey || 'maths'
+  return ['maths', 'science', 'accounts', 'library', 'english'].includes(key)
+    ? `/images/${key}.svg`
+    : `/api/vacancies/images/${encodeURIComponent(key)}`
+}
+
 export const VCard = ({ v, to, admin }) => {
   const requirements = (v.criteria || [])
     .filter(criterion => criterion[2]?.is_applicable !== false)
@@ -74,7 +81,7 @@ export const VCard = ({ v, to, admin }) => {
       all.findIndex(value => value.toLocaleLowerCase() === requirement.toLocaleLowerCase()) === index
     )
   return <Link to={to} className="vcard">
-    <div className="vimg"><Media src={`/images/${v.img}.svg`} /><Chip k={statusKind(v.status)}>{v.status}</Chip></div>
+    <div className="vimg"><Media src={vacancyImageSrc(v.img)} /><Chip k={statusKind(v.status)}>{v.status}</Chip></div>
     <div className="vbody"><span className="mut">{v.cat} · {v.type}</span><h3>{v.title}</h3><p>{v.summary}</p>
       {requirements.length > 0 && <div className="vrequirements"><b>Requirements</b><ul>{requirements.map((requirement, index) => <li key={`${index}-${requirement}`}>{requirement}</li>)}</ul></div>}
       <div className="vfoot"><span>{admin ? `${v.applicants} applicants` : `Closes ${v.closes}`}</span><span className="arrow">{admin ? 'Manage' : 'View and apply'} <Icon n="arrow" /></span></div>

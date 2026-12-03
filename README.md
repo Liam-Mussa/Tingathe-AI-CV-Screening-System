@@ -56,10 +56,21 @@ The SQLite development seed only runs for SQLite. Use an explicit deployment or 
 
 - Public users can browse open, non-expired vacancies.
 - Applicants register or log in, upload PDF/DOC/DOCX/JPEG/PNG documents, and receive a persisted screening result.
-- PDF and DOCX text is extracted automatically; scanned PDFs fall back to OCR when Tesseract is installed.
+- Directors can use the built-in vacancy illustrations or upload a JPEG, PNG, or WebP card image (up to 5 MB).
+- PDF and DOCX text is extracted automatically; scanned PDFs and image uploads use Tesseract OCR.
 - Screening scores are weighted and explainable by criterion. Low-confidence extraction is flagged for manual review.
 - Directors can create/publish vacancies, review criterion evidence, record shortlist/hold/not-shortlisted decisions, inspect the audit log, and download CSV/PDF reports.
-- Uploaded documents are stored under `backend/storage/documents`; protect this directory and configure appropriate retention in production.
+- Uploaded documents are stored under `backend/storage/documents`; vacancy card images are stored under `backend/storage/vacancy_images`. Protect these directories and configure appropriate retention in production.
+
+### Enable OCR on Windows
+
+Install the Tesseract executable once from PowerShell:
+
+```powershell
+winget install --id UB-Mannheim.TesseractOCR --exact
+```
+
+The backend detects the standard `C:\Program Files\Tesseract-OCR` installation path even when it is not on the current process PATH. For a custom install, set `TESSERACT_CMD` to the full executable path before starting the backend. When OCR becomes available, opening an application with an older missing-Tesseract result automatically reprocesses its saved files; Directors can also choose **Reprocess documents & score** at any time.
 
 ## Password and account security
 

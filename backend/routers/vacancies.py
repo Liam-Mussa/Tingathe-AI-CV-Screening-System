@@ -1,10 +1,22 @@
 """Public vacancy browsing and Director vacancy management."""
 from datetime import date
+from io import BytesIO
+import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from api_helpers import DB, audit, director_only, optional_user, vacancy_response, _parse_uuid
+from api_helpers import (
+    DB,
+    audit,
+    director_only,
+    optional_user,
+    validate_upload_size,
+    vacancy_response,
+    _parse_uuid,
+)
+from config import VACANCY_IMAGE_DIR, MAX_UPLOAD_MB
 from models import Category, User, Vacancy, VacancyCriterion
 from schemas import VacancyRequest, VacancyResponse
 from scoring.criteria import criterion_key
@@ -58,6 +70,69 @@ def _validate_closing_date(closing_date: date | None, earliest_date: date) -> No
             status_code=422,
             detail="Closing date must be today or a future date.",
         )
+
+
+@router.post("/images", status_code=status.HTTP_201_CREATED)
+async def upload_vacancy_image(
+    file: UploadFile = File(...),
+    user: User = Depends(director_only),
+):
+    content = await file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+    validate_upload_size(len(content))
+
+    try:
+        from PIL import Image, UnidentifiedImageError
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Image processing is unavailable on the server.",
+        ) from exc
+
+    try:
+        with Image.open(BytesIO(content)) as image:
+            if image.format not in {"JPEG", "PNG", "WEBP"}:
+                raise HTTPException(
+                    status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                    detail="Choose a JPEG, PNG, or WebP image.",
+                )
+            if image.width * image.height > 25_000_000:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail="Image dimensions must not exceed 25 megapixels.",
+                )
+            image.verify()
+        with Image.open(BytesIO(content)) as image:
+            filename = f"{uuid.uuid4().hex}.jpg"
+            image.convert("RGB").save(
+                VACANCY_IMAGE_DIR / filename,
+                format="JPEG",
+                quality=88,
+                optimize=True,
+            )
+    except HTTPException:
+        raise
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="The uploaded file is not a readable image.",
+        ) from exc
+
+    return {"image_key": filename}
+
+
+@router.get("/images/{filename}", include_in_schema=False)
+def get_vacancy_image(filename: str):
+    if not filename.endswith(".jpg") or len(filename) != 36:
+        raise HTTPException(status_code=404, detail="Image not found")
+    try:
+        uuid.UUID(hex=filename[:-4])
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Image not found") from None
+
+    image_path = VACANCY_IMAGE_DIR / filename
+    if not image_path.is_file():
+        raise HTTPException(status_code=404, detail="Image not found")
+    return FileResponse(image_path, media_type="image/jpeg")
 
 
 @router.get("", response_model=list[VacancyResponse])

@@ -75,6 +75,86 @@ def _find_evidence_item(profile: CandidateProfile, evidence: str):
     return None
 
 
+def _reprocess_application_documents(application: Application, db: Session) -> bool:
+    profile = application.profile
+    if not profile:
+        return True
+
+    documents = sorted(
+        application.documents,
+        key=lambda document: document.uploaded_at or datetime.min,
+    )
+    form_items = [
+        item for item in profile.items
+        if (item.source_snippet or "").startswith("Application form:")
+    ]
+    previous_experience = profile.total_experience_months
+    outcomes = []
+    for document in documents:
+        outcome = extract_document(
+            Path(document.storage_path),
+            document.mime_type or "",
+            document.original_name,
+        )
+        outcomes.append(outcome)
+        db.add(ExtractionRun(
+            document_id=document.id,
+            method=outcome.method,
+            status=outcome.status,
+            text_content=outcome.text,
+            confidence=outcome.confidence,
+            warnings=outcome.warnings,
+            finished_at=datetime.utcnow(),
+        ))
+
+    parsed = parse_document("\n\n".join(outcome.text for outcome in outcomes if outcome.text.strip()))
+    parsed.items.extend(
+        ProfileItemData(
+            item_type=item.item_type,
+            value=item.value,
+            institution=item.institution,
+            source_snippet=item.source_snippet or "",
+            confidence=float(item.confidence) if item.confidence is not None else 1.0,
+        )
+        for item in form_items
+    )
+    if previous_experience is not None:
+        parsed.total_experience_months = max(
+            parsed.total_experience_months or 0,
+            previous_experience,
+        )
+
+    profile.total_experience_months = parsed.total_experience_months
+    profile.extraction_status = (
+        "needs_review"
+        if any(outcome.needs_review for outcome in outcomes) or parsed.needs_review
+        else "ok"
+    )
+
+    db.query(ProfileItem).filter(ProfileItem.profile_id == profile.id).delete(
+        synchronize_session=False,
+    )
+    db.flush()
+    db.expire(profile, ["items"])
+    source_document_id = documents[0].id if documents else None
+    for item in parsed.items:
+        is_form_item = item.source_snippet.startswith("Application form:")
+        db.add(ProfileItem(
+            profile_id=profile.id,
+            item_type=item.item_type,
+            value=item.value,
+            institution=item.institution,
+            source_snippet=item.source_snippet,
+            confidence=item.confidence,
+            source_document_id=None if is_form_item else source_document_id,
+        ))
+    db.flush()
+    db.expire(profile, ["items"])
+    for document in documents:
+        db.expire(document, ["runs"])
+    return profile.extraction_status == "needs_review"
+
+
 def _add_form_profile_item(parsed, item_type: str, label: str, value: str, institution=None):
     value = value.strip()
     if value:
@@ -421,6 +501,7 @@ def rescore_application(
             detail="This application has no saved candidate profile to score",
         )
 
+    profile_needs_review = _reprocess_application_documents(application, db)
     outcome = score_application(application.profile, application.vacancy.criteria)
     result = ScreeningResult(
         application_id=application.id,
@@ -451,7 +532,7 @@ def rescore_application(
     if application.status != "decided":
         application.status = (
             "needs_review"
-            if application.profile.extraction_status == "needs_review"
+            if profile_needs_review
             else "screened"
         )
     audit(db, "Screening run completed", user.id, "application", str(application.id), {

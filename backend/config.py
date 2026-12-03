@@ -15,6 +15,8 @@ DATABASE_URL = os.getenv(
 # Uploaded documents live outside the database and are referenced by path.
 STORAGE_DIR = Path(os.getenv("STORAGE_DIR", BASE_DIR / "storage" / "documents"))
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+VACANCY_IMAGE_DIR = STORAGE_DIR.parent / "vacancy_images"
+VACANCY_IMAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 # Limits, so a malicious upload cannot exhaust the disk.
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "5"))
@@ -52,8 +54,10 @@ OCR_AVAILABLE = None  # probed lazily in extraction/ocr.py
 
 def settings() -> dict:
     """A small, JSON-friendly summary used by the /api/health endpoint."""
+    from extraction.ocr import _tesseract_executable
+
     return {
         "spacy": SPACY_AVAILABLE,
         "embeddings": EMBEDDINGS_AVAILABLE,
-        "ocr": bool(OCR_AVAILABLE),
+        "ocr": bool(_tesseract_executable()),
     }

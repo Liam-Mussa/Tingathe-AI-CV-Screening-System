@@ -170,8 +170,9 @@ def application_response(application: Application) -> ApplicationResponse:
         ]
     for document in application.documents:
         run = _latest_extraction(document)
-        if run and run.warnings:
+        if run and run.status != "ok" and run.warnings:
             warnings.extend(str(warning) for warning in run.warnings)
+    warnings = list(dict.fromkeys(warnings))
 
     names = [document.original_name for document in application.documents]
     score = float(result.total_score) if result else None

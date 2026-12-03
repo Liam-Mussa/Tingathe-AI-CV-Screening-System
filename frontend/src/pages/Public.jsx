@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Chip, Field, PasswordField, Bar, VCard, Dropzone, Brand, Icon, Media } from '../ui.jsx'
+import { Chip, Field, PasswordField, Bar, VCard, Dropzone, Brand, Icon, Media, vacancyImageSrc } from '../ui.jsx'
 import { APP_STATUS } from '../data.js'
 import { initReveals } from '../reveal.js'
 import { useStore } from '../store.js'
@@ -179,7 +179,7 @@ export function MyApplications() {
           const vacancy = vacancies.find(item => String(item.id) === String(application.vacancyId))
           return <article className="card col" key={application.id}>
             <div className="row">
-              {vacancy && <Media src={`/images/${vacancy.img}.svg`} alt="" ratio="96 / 64" />}
+              {vacancy && <Media src={vacancyImageSrc(vacancy.img)} alt="" ratio="96 / 64" />}
               <div style={{ flex: 1 }}><h3>{vacancy?.title || 'Vacancy'}</h3><span className="mut">Applied {application.createdAt} · {application.files.length} document{application.files.length === 1 ? '' : 's'}</span></div>
               <Chip k="b">{APP_STATUS[application.status] || application.statusLabel}</Chip>
             </div>
